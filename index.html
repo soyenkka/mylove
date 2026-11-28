@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="description" content="Анимированное объёмное ASCII-сердце с буквой Д.">
+<title>Сердце Д — 3D ASCII</title>
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
+html,body{margin:0;background:#000;overflow:hidden}
+body{height:100%}
+canvas{display:block;width:100%;height:100%;touch-action:none;filter:drop-shadow(0 0 5px rgba(255,90,140,.7))}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Вращающееся пульсирующее ASCII-сердце с буквой Д"></canvas>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+let W,H,fs,cw,ch,cols,rows,S,bufC,bufR,bufG,bufB,zb;
+
+// ---------- geometry ----------
+const P=[]; // x,y,z,nx,ny,nz,type
+const CY=-2.5, TR=2.3;
+(function(){
+  const N=700,M=36;
+  for(let i=0;i<N;i++){
+    const t=i/N*Math.PI*2;
+    const s=Math.sin(t),c=Math.cos(t);
+    const x=16*s*s*s, y=13*c-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t)-CY;
+    const dx=48*s*s*c, dy=-13*s+10*Math.sin(2*t)+6*Math.sin(3*t)+4*Math.sin(4*t);
+    const l=Math.hypot(dx,dy)||1, nx=dy/l, ny=-dx/l;
+    for(let j=0;j<M;j++){
+      const p=j/M*Math.PI*2, cp=Math.cos(p), sp=Math.sin(p);
+      P.push(x+cp*nx*TR, y+cp*ny*TR, sp*TR, cp*nx, cp*ny, sp, 0);
+    }
+  }
+  // letter Д
+  const seg=[[-2.8,4.5,2.8,4.5],[-2.2,4.5,-3.8,-2.5],[2.2,4.5,3.8,-2.5],[-5,-2.5,5,-2.5],[-5,-2.5,-5,-4.3],[5,-2.5,5,-4.3]];
+  const hw=0.8, st=0.3;
+  for(const [x1,y1,x2,y2] of seg){
+    const L=Math.hypot(x2-x1,y2-y1), ux=(x2-x1)/L, uy=(y2-y1)/L, vx=-uy, vy=ux;
+    for(let a=0;a<=L;a+=st) for(let b=-hw;b<=hw;b+=st)
+      for(const z of [1,-1]) P.push(x1+ux*a+vx*b, y1+uy*a+vy*b, z, 0,0,z, 1);
+  }
+})();
+const NP=P.length/7;
+
+// ---------- layout ----------
+function resize(){
+  const d=Math.min(devicePixelRatio||1,2);
+  W=cv.clientWidth;H=cv.clientHeight;
+  cv.width=W*d;cv.height=H*d;ctx.setTransform(d,0,0,d,0,0);
+  fs=Math.max(8,Math.round(Math.min(W,H)/36));
+  ctx.font=fs+'px "Courier New",monospace';ctx.textBaseline='top';
+  cw=ctx.measureText('M').width;ch=fs;
+  cols=Math.floor(W/cw);rows=Math.floor(H/ch);
+  S=Math.min(W,H*0.92)*0.92/37;
+  const n=cols*rows;
+  bufC=new Array(n);bufR=new Uint8Array(n);bufG=new Uint8Array(n);bufB=new Uint8Array(n);zb=new Float32Array(n);
+}
+addEventListener('resize',resize);resize();
+
+// ---------- interaction ----------
+let ua=0,ut=0,drag=false,lx=0,ly=0;
+cv.addEventListener('pointerdown',e=>{drag=true;lx=e.clientX;ly=e.clientY;cv.setPointerCapture(e.pointerId)});
+cv.addEventListener('pointermove',e=>{if(!drag)return;ua+=(e.clientX-lx)*0.01;ut+=(e.clientY-ly)*0.006;ut=Math.max(-0.6,Math.min(0.6,ut));lx=e.clientX;ly=e.clientY});
+cv.addEventListener('pointerup',()=>{drag=false});
+cv.addEventListener('pointercancel',()=>{drag=false});
+
+// ---------- render ----------
+const RAMP='.-:+x*o%#@';
+const LET='@#&ДД';
+const Lx=-0.35,Ly=0.55,Lz=0.76;
+function frame(ms){
+  const t=ms/1000;
+  const a=ua+0.65*Math.sin(t*0.7), tl=0.08+ut;
+  const ca=Math.cos(a),sa=Math.sin(a),ct=Math.cos(tl),st=Math.sin(tl);
+  const beat=Math.pow(Math.max(0,Math.sin(t*3.2)),10);
+  const sc=S*(1+0.04*beat);
+  zb.fill(-1e9);bufC.fill(null);
+  const cx=W/2,cy=H/2;
+  for(let i=0;i<NP;i++){
+    const o=i*7;
+    let x=P[o],y=P[o+1],z=P[o+2],nx=P[o+3],ny=P[o+4],nz=P[o+5];
+    // rotate Y
+    let x1=x*ca+z*sa, z1=-x*sa+z*ca;
+    let n1x=nx*ca+nz*sa, n1z=-nx*sa+nz*ca;
+    // tilt X
+    let y2=y*ct-z1*st, z2=y*st+z1*ct;
+    let n2y=ny*ct-n1z*st, n2z=ny*st+n1z*ct;
+    const f=70/(70-z2);
+    const sx=cx+x1*sc*f, sy=cy-y2*sc*f;
+    const ci=(sx/cw)|0, ri=(sy/ch)|0;
+    if(ci<0||ci>=cols||ri<0||ri>=rows)continue;
+    const k=ri*cols+ci;
+    if(z2<=zb[k])continue;
+    zb[k]=z2;
+    const d=Math.max(0,n1x*Lx+n2y*Ly+n2z*Lz);
+    let b=0.22+0.78*d;
+    if(P[o+6]===1){
+      b=Math.min(1,0.65+0.35*d+0.1*beat);
+      bufC[k]=LET[(ci*7+ri*13)%LET.length];
+      bufR[k]=255*b;bufG[k]=215*b;bufB[k]=140*b;
+    }else{
+      const u=Math.max(0,Math.min(1,(y2+14)/28)); // 0 bottom .. 1 top
+      bufC[k]=RAMP[Math.min(RAMP.length-1,(b*RAMP.length)|0)];
+      const m=0.4+0.6*b+0.1*beat;
+      bufR[k]=Math.min(255,255*m);
+      bufG[k]=Math.min(255,(45+u*175)*m);
+      bufB[k]=Math.min(255,(95+u*125)*m);
+    }
+  }
+  ctx.clearRect(0,0,W,H);
+  for(let r=0;r<rows;r++)for(let c=0;c<cols;c++){
+    const k=r*cols+c, ch_=bufC[k];
+    if(!ch_)continue;
+    ctx.fillStyle='rgb('+bufR[k]+','+bufG[k]+','+bufB[k]+')';
+    ctx.fillText(ch_,c*cw,r*ch);
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
